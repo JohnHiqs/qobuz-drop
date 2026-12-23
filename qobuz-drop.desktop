@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Qobuz Drop
+Comment=Download your Qobuz purchases
+Exec=qobuz-drop
+Icon=folder-music
+Terminal=false
+Categories=AudioVideo;Audio;

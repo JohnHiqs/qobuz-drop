@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qobuz-drop"
+description = "Linux downloader for your Qobuz purchases"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "JohnHiqs" }]
+keywords = ["qobuz", "linux", "music", "downloader", "flac", "hi-res"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio",
+]
+dynamic = ["version"]
+
+[project.scripts]
+qobuz-drop = "qobuz_drop.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/JohnHiqs/qobuz-drop"
+Issues = "https://github.com/JohnHiqs/qobuz-drop/issues"
+
+[tool.setuptools]
+packages = ["qobuz_drop"]
+
+[tool.setuptools.package-data]
+qobuz_drop = ["page.html"]
+
+[tool.setuptools.dynamic]
+version = { attr = "qobuz_drop.__version__" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]

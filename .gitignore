@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.ruff_cache/
+.coverage
+
+# Never commit local data or sign-ins
+*.db
+*.eyaml
+*.pem
+*.token
+.env
+.env.*
+config.json
+session.json
+app.json
+.qobuz-staging/
+
+# Music
+*.flac
+*.mp3
+*.zip
+
+# Editors and tools
+.idea/
+.vscode/
+.claude/
+.playwright-mcp/
+*.swp
+.DS_Store

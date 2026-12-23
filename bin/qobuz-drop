@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Launcher without installing: runs the package from this repo with the system Python (standard library only).
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec python3 -E -s -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from qobuz_drop.cli import main; sys.exit(main(sys.argv[1:]))' "$here" "$@"

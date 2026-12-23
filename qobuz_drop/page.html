@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Qobuz Drop</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        --bg: #f6f5f2;
+        --panel: #fff;
+        --ink: #1d1d1b;
+        --muted: #6b6a66;
+        --line: #e3e1db;
+        --accent: #2f5d8a;
+        --ok: #2e7d4f;
+        --warn: #a86b00;
+        --bad: #b3261e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --panel: #1f1f1d;
+          --ink: #ecebe6;
+          --muted: #9d9b94;
+          --line: #33322f;
+          --accent: #7fb0e0;
+          --ok: #6cc08f;
+          --warn: #e0a640;
+          --bad: #ef7a72;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        gap: 16px;
+        align-items: baseline;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 18px;
+      }
+      header span {
+        color: var(--muted);
+      }
+      main {
+        padding: 16px 24px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 16px;
+      }
+      @media (max-width: 1000px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px 16px;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 0 0 10px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0;
+        flex-wrap: wrap;
+      }
+      .row label.k {
+        width: 110px;
+        color: var(--muted);
+      }
+      input[type='text'],
+      input[type='password'] {
+        flex: 1;
+        min-width: 200px;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+      }
+      button {
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 12px;
+      }
+      td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 12px;
+        word-break: break-all;
+      }
+      .tag {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 10px;
+        font-size: 12px;
+        border: 1px solid currentColor;
+        white-space: nowrap;
+      }
+      button.again {
+        padding: 1px 7px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      img.cover {
+        width: 36px;
+        height: 36px;
+        border-radius: 4px;
+        object-fit: cover;
+        display: block;
+        background: var(--line);
+      }
+      select {
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+      }
+      .t-new {
+        color: var(--accent);
+      }
+      .t-done {
+        color: var(--ok);
+      }
+      .t-warn {
+        color: var(--warn);
+      }
+      .t-bad {
+        color: var(--bad);
+      }
+      .t-muted {
+        color: var(--muted);
+      }
+      .bar {
+        height: 6px;
+        background: var(--line);
+        border-radius: 3px;
+        overflow: hidden;
+        margin-top: 4px;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+      }
+      .job {
+        padding: 8px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .job:last-child {
+        border-bottom: 0;
+      }
+      pre {
+        margin: 0;
+        font:
+          12px/1.4 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        color: var(--muted);
+        max-height: 220px;
+        overflow: auto;
+      }
+      .empty {
+        color: var(--muted);
+        padding: 16px 0;
+      }
+      a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Qobuz Drop</h1>
+      <span>Tick purchases, download them in a queue, and each album lands in your drop folder.</span>
+    </header>
+    <main>
+      <div>
+        <section>
+          <div class="row">
+            <h2 style="margin: 0; flex: 1">Your Qobuz purchases</h2>
+            <span class="sub" id="qStatus"></span>
+            <button id="qLogin">Sign in with browser</button>
+            <button id="qRefresh">Reload list</button>
+          </div>
+          <div id="qNoCreds" class="empty" hidden>
+            <p>
+              Press <b>Sign in with browser</b>. A separate browser window opens at the Qobuz login; sign in as usual.
+              The window closes by itself once you are in, and the session is kept for the next start.
+            </p>
+          </div>
+          <div id="qPanel">
+            <div class="row">
+              <input type="text" id="qFilter" placeholder="Filter by artist or album" />
+              <label><input type="checkbox" id="qShowDone" /> show downloaded</label>
+              <label id="qHiddenLabel"><input type="checkbox" id="qShowHidden" /> <span id="qHiddenText"></span></label>
+              <select id="qFormat"></select>
+              <button id="qSelNew">Select all new</button>
+              <button class="primary" id="qDownload" disabled>Download selected</button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 28px"><input type="checkbox" id="qSelAll" /></th>
+                  <th style="width: 44px"></th>
+                  <th>Album</th>
+                  <th>Status</th>
+                  <th class="num">Tracks</th>
+                  <th class="num">Best quality</th>
+                </tr>
+              </thead>
+              <tbody id="qRows"></tbody>
+            </table>
+            <div class="empty" id="qEmpty" hidden>No purchases match.</div>
+          </div>
+        </section>
+        <section style="margin-top: 16px">
+          <div class="row">
+            <h2 style="margin: 0; flex: 1">Browser downloads in watch folders</h2>
+            <label><input type="checkbox" id="showAll" /> show done and non-Qobuz</label>
+            <button id="rescan">Rescan</button>
+            <button id="selNew">Select all new</button>
+            <button class="primary" id="queue" disabled>Queue selected</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 28px"><input type="checkbox" id="selAll" /></th>
+                <th>Album</th>
+                <th>Status</th>
+                <th class="num">Tracks</th>
+                <th class="num">Size</th>
+              </tr>
+            </thead>
+            <tbody id="cands"></tbody>
+          </table>
+          <div class="empty" id="candsEmpty" hidden>
+            Nothing waiting in the watch folders. Download purchases from
+            <a href="https://www.qobuz.com/profile/library" target="_blank" rel="noopener">your Qobuz purchases</a> into
+            a watch folder and they appear here.
+          </div>
+        </section>
+      </div>
+      <div>
+        <section>
+          <h2>Folders</h2>
+          <div class="row">
+            <label class="k">Drop folder</label><input type="text" id="drop_dir" /><button data-pick="drop_dir">
+              Choose
+            </button>
+          </div>
+          <div class="row">
+            <label class="k">Watch folders</label
+            ><input type="text" id="watch_dirs" title="Separate several folders with ;" /><button
+              data-pick="watch_dirs"
+            >
+              Choose
+            </button>
+          </div>
+          <div class="row">
+            <label class="k">Zip archive</label
+            ><input type="text" id="archive_dir" placeholder="optional: verified copy of each zip" /><button
+              data-pick="archive_dir"
+            >
+              Choose
+            </button>
+          </div>
+          <div class="row">
+            <label class="k">Workers</label
+            ><input type="text" id="workers" style="flex: 0; min-width: 50px; width: 50px" /><label
+              ><input type="checkbox" id="auto" /> process new Qobuz downloads automatically</label
+            >
+          </div>
+          <div class="row"><label class="k">Database</label><span class="sub" id="dbInfo"></span></div>
+          <div class="row"><label class="k">After drop</label><span class="sub" id="hook"></span></div>
+          <div class="row">
+            <button class="primary" id="save">Save</button><button id="index">Index a folder</button
+            ><button id="openDrop">Open drop folder</button><span class="sub" id="saved"></span>
+          </div>
+        </section>
+        <section style="margin-top: 16px">
+          <h2>Qobuz sign-in</h2>
+          <div class="row">
+            <label class="k" for="credStore">Keep it in</label>
+            <select id="credStore">
+              <option value="keyring">desktop keyring</option>
+              <option value="eyaml">eyaml file</option>
+              <option value="opsenv">opsenv</option>
+            </select>
+            <button id="reread">Read again</button>
+          </div>
+          <form id="loginForm">
+            <div class="row">
+              <label class="k" for="qEmail">User name</label><input type="text" id="qEmail" autocomplete="username" />
+            </div>
+            <div class="row">
+              <label class="k" for="qPassword">Password</label
+              ><input type="password" id="qPassword" autocomplete="current-password" />
+            </div>
+            <div class="row">
+              <button type="submit" id="saveLogin">Save login</button
+              ><button type="button" id="forget">Forget sign-in</button>
+            </div>
+          </form>
+          <div class="sub" id="storeNote"></div>
+        </section>
+        <section style="margin-top: 16px">
+          <div class="row">
+            <h2 style="margin: 0; flex: 1">Queue</h2>
+            <button id="clear">Clear finished</button>
+          </div>
+          <div id="jobs"></div>
+          <div class="empty" id="jobsEmpty">Queue is empty.</div>
+        </section>
+        <section style="margin-top: 16px">
+          <h2>Log</h2>
+          <pre id="log"></pre>
+        </section>
+      </div>
+    </main>
+    <script>
+      const TOKEN = '__TOKEN__';
+      const $ = (id) => document.getElementById(id);
+      const selected = new Set();
+      let state = null,
+        formDirty = false;
+
+      async function post(path, body) {
+        const r = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+          body: JSON.stringify(body || {}),
+        });
+        return r.json();
+      }
+      const esc = (s) =>
+        String(s ?? '').replace(
+          /[&<>"']/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+        );
+      const size = (b) => (b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(0) + ' MB');
+
+      function status(c, queued) {
+        if (queued) return ['<span class="tag t-new">in queue</span>', false];
+        if (c.done) return ['<span class="tag t-done">done</span>', false];
+        if (c.duplicate_of && c.duplicate_of.pending)
+          return ['<span class="tag t-muted">same album as the zip</span>', true];
+        if (c.duplicate_of) return ['<span class="tag t-muted">album already done</span>', false];
+        if (c.broken) return ['<span class="tag t-bad">broken zip</span>', false];
+        if (c.unfinished) return ['<span class="tag t-warn">still downloading</span>', false];
+        if (!c.qobuz) return ['<span class="tag t-muted">no Qobuz tags</span>', true];
+        return ['<span class="tag t-new">new</span>', true];
+      }
+
+      function render() {
+        const cfg = state.config;
+        if (!formDirty) {
+          $('drop_dir').value = cfg.drop_dir;
+          $('watch_dirs').value = cfg.watch_dirs.join('; ');
+          $('archive_dir').value = cfg.archive_dir;
+          $('workers').value = cfg.workers;
+          $('auto').checked = cfg.auto;
+        }
+        $('hook').textContent =
+          cfg.post_drop_command || 'nothing (set post_drop_command in ~/.config/qobuz-drop/config.json)';
+        document.querySelectorAll('[data-pick]').forEach((b) => (b.hidden = !state.picker));
+
+        const active = new Set(
+          state.jobs.filter((j) => j.status === 'queued' || j.status === 'running').map((j) => j.key)
+        );
+        const showAll = $('showAll').checked;
+        const rows = state.candidates.filter(
+          (c) => showAll || (c.qobuz && !c.done && !c.duplicate_of) || active.has(c.key)
+        );
+        const keys = new Set(state.candidates.map((c) => c.key));
+        for (const k of [...selected]) if (!keys.has(k) || active.has(k)) selected.delete(k);
+        $('cands').innerHTML = rows
+          .map((c) => {
+            const [tag, selectable] = status(c, active.has(c.key));
+            const title = c.artist
+              ? `${esc(c.artist)} – ${esc(c.album)}${c.year ? ' (' + esc(c.year) + ')' : ''}`
+              : esc(c.album);
+            const done = c.done ? `<div class="sub">→ ${esc(c.done.album_dir)}</div>` : '';
+            return `<tr><td><input type="checkbox" data-key="${c.key}" ${selectable ? '' : 'disabled'} ${selected.has(c.key) ? 'checked' : ''}></td>
+      <td><div>${title}</div><div class="sub">${esc(c.kind)}: ${esc(c.path)}</div>${done}</td>
+      <td>${tag}</td><td class="num">${c.tracks}</td><td class="num">${size(c.bytes)}</td></tr>`;
+          })
+          .join('');
+        $('candsEmpty').hidden = rows.length > 0;
+        $('queue').disabled = selected.size === 0;
+        $('queue').textContent = selected.size ? `Queue selected (${selected.size})` : 'Queue selected';
+
+        $('jobs').innerHTML = state.jobs
+          .slice()
+          .reverse()
+          .map((j) => {
+            const cls = { queued: 't-muted', running: 't-new', done: 't-done', failed: 't-bad' }[j.status];
+            const detail =
+              j.status === 'done'
+                ? esc(j.result.album_dir) + (j.result.quality ? ' · ' + esc(j.result.quality) : '')
+                : esc(j.message || j.step);
+            return `<div class="job"><div class="row" style="margin:0"><span style="flex:1">${esc(j.label)}</span><span class="tag ${cls}">${j.status}</span></div>
+      <div class="sub">${detail}</div>${j.status === 'running' ? `<div class="bar"><i style="width:${(j.progress * 100).toFixed(1)}%"></i></div>` : ''}</div>`;
+          })
+          .join('');
+        $('jobsEmpty').hidden = state.jobs.length > 0;
+        $('log').textContent = state.log.join('\n');
+      }
+
+      const qSelected = new Set();
+      let formatsFilled = false;
+      let emailDirty = false;
+      function renderQobuz() {
+        const q = state.qobuz;
+        const label =
+          {
+            signing_in: 'signing in…',
+            signed_in: `signed in as ${q.user}` + (q.via ? ` (${q.via})` : ''),
+            no_credentials: 'not signed in',
+            browser_login: q.hint || 'opening the sign-in window…',
+            error: 'not signed in',
+          }[q.status] || q.status;
+        $('qStatus').textContent = [
+          label,
+          q.loading ? 'loading list…' : q.loaded_at ? `list from ${q.loaded_at}` : '',
+          q.error,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        $('qNoCreds').hidden = !(q.status === 'no_credentials' || q.status === 'error' || q.status === 'browser_login');
+        $('qLogin').disabled = q.status === 'browser_login' || q.status === 'signing_in';
+        $('qLogin').classList.toggle('primary', q.status !== 'signed_in');
+        $('qPanel').hidden = q.status !== 'signed_in';
+        if (!formatsFilled && state.formats) {
+          $('qFormat').innerHTML = Object.entries(state.formats)
+            .sort((a, b) => b[0] - a[0])
+            .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
+            .join('');
+          $('qFormat').value = state.config.format_id;
+          formatsFilled = true;
+        }
+        const f = $('qFilter').value.trim().toLowerCase();
+        const showDone = $('qShowDone').checked;
+        const rows = state.purchases.filter(
+          (p) =>
+            (showDone || !p.done || p.job) &&
+            (!p.hidden || $('qShowHidden').checked) &&
+            (!f || `${p.artist} ${p.album}`.toLowerCase().includes(f))
+        );
+        const ids = new Set(state.purchases.map((p) => p.album_id));
+        for (const k of [...qSelected]) if (!ids.has(k)) qSelected.delete(k);
+        $('qRows').innerHTML = rows
+          .map((p) => {
+            const busy = p.job === 'queued' || p.job === 'running';
+            const tag = busy
+              ? `<span class="tag t-new">${p.job === 'running' ? 'downloading' : 'in queue'}</span>`
+              : p.job === 'failed'
+                ? '<span class="tag t-bad">failed, see queue</span>'
+                : p.done
+                  ? '<span class="tag t-done">downloaded</span>'
+                  : p.have
+                    ? `<span class="tag t-warn">${p.have} of ${p.bought} downloaded</span>`
+                    : '<span class="tag t-new">new</span>';
+            const tracks = p.track_ids ? `${p.track_ids.length} of ${p.tracks_total}` : p.tracks_total;
+            const qual = p.bit_depth ? `${p.bit_depth}-bit / ${p.sampling_rate} kHz` : '';
+            const title = `${esc(p.artist)} – ${esc(p.album)}${p.version ? ' (' + esc(p.version) + ')' : ''}${p.year ? ' (' + esc(p.year) + ')' : ''}`;
+            const again =
+              p.have && !busy ? ` <button class="again" data-again="${esc(p.album_id)}">Download again</button>` : '';
+            const hide =
+              p.hidden || (!p.done && !busy)
+                ? ` <button class="again" data-hide="${esc(p.album_id)}">${p.hidden ? 'Unhide' : 'Hide'}</button>`
+                : '';
+            const done = p.done && p.done.album_dir ? `<div class="sub">→ ${esc(p.done.album_dir)}</div>` : '';
+            const cover = p.cover
+              ? `<img class="cover" loading="lazy" referrerpolicy="no-referrer" src="${esc(p.cover)}" alt="">`
+              : '';
+            return `<tr><td><input type="checkbox" data-aid="${esc(p.album_id)}" ${busy ? 'disabled' : ''} ${qSelected.has(p.album_id) ? 'checked' : ''}></td>
+      <td>${cover}</td><td><div>${title}</div>${done}</td><td>${tag}${again}${hide}</td><td class="num">${tracks}</td><td class="num">${qual}</td></tr>`;
+          })
+          .join('');
+        $('qEmpty').hidden = rows.length > 0 || q.status !== 'signed_in' || q.loading;
+        const cs = $('credStore');
+        const busyLogin = q.status === 'browser_login' || q.status === 'signing_in';
+        if (document.activeElement !== cs) cs.value = state.credential_store;
+        for (const o of cs.options) o.hidden = o.disabled = !state.credential_stores[o.value];
+        for (const id of ['reread', 'saveLogin', 'forget', 'credStore']) $(id).disabled = busyLogin;
+        if (!emailDirty) $('qEmail').value = q.email;
+        $('qPassword').placeholder = q.has_password ? 'stored' : 'optional';
+        const kept = [q.email && 'user name', q.has_password && 'password', q.has_token && 'token'].filter(Boolean);
+        $('storeNote').textContent = [q.store_note, kept.length ? `stored: ${kept.join(', ')}` : 'nothing stored']
+          .filter(Boolean)
+          .join(' · ');
+        $('dbInfo').textContent = `${state.library_tracks} tracks known in ~/.local/share/qobuz-drop/library.db`;
+        const hiddenCount = state.purchases.filter((p) => p.hidden).length;
+        $('qHiddenLabel').hidden = !hiddenCount;
+        if (!hiddenCount) $('qShowHidden').checked = false;
+        $('qHiddenText').textContent = `show hidden (${hiddenCount})`;
+        $('qDownload').disabled = qSelected.size === 0;
+        $('qDownload').textContent = qSelected.size ? `Download selected (${qSelected.size})` : 'Download selected';
+      }
+      $('qRows').addEventListener('change', (e) => {
+        const k = e.target.dataset.aid;
+        if (!k) return;
+        e.target.checked ? qSelected.add(k) : qSelected.delete(k);
+        renderQobuz();
+      });
+      $('qSelAll').addEventListener('change', (e) => {
+        document
+          .querySelectorAll('#qRows input[data-aid]:not(:disabled)')
+          .forEach((cb) => (e.target.checked ? qSelected.add(cb.dataset.aid) : qSelected.delete(cb.dataset.aid)));
+        renderQobuz();
+      });
+      $('qSelNew').onclick = () => {
+        state.purchases.filter((p) => !p.done && !p.job && !p.hidden).forEach((p) => qSelected.add(p.album_id));
+        renderQobuz();
+      };
+      $('qFilter').addEventListener('input', renderQobuz);
+      $('qShowDone').onchange = renderQobuz;
+      $('qShowHidden').onchange = renderQobuz;
+      $('qRows').addEventListener('click', async (e) => {
+        const id = e.target.dataset.hide;
+        if (!id) return;
+        const p = state.purchases.find((x) => x.album_id === id);
+        qSelected.delete(id);
+        await post('/api/qobuz/hide', { album_id: id, hidden: !p.hidden });
+        refresh();
+      });
+      $('qRows').addEventListener('click', async (e) => {
+        const id = e.target.dataset.again;
+        if (!id) return;
+        const p = state.purchases.find((x) => x.album_id === id);
+        if (!confirm(`Download all ${p.bought} tracks of "${p.album}" again?`)) return;
+        await post('/api/qobuz/download', {
+          album_ids: [id],
+          format_id: parseInt($('qFormat').value, 10),
+          again: true,
+        });
+        refresh();
+      });
+      $('credStore').onchange = async (e) => {
+        await post('/api/qobuz/store', { store: e.target.value });
+        e.target.blur();
+        setTimeout(refresh, 300);
+      };
+      $('qEmail').addEventListener('input', () => (emailDirty = true));
+      $('loginForm').onsubmit = async (e) => {
+        e.preventDefault();
+        await post('/api/qobuz/credentials', { email: $('qEmail').value, password: $('qPassword').value });
+        $('qPassword').value = '';
+        emailDirty = false;
+        setTimeout(refresh, 300);
+      };
+      $('forget').onclick = async () => {
+        const place = $('credStore').selectedOptions[0].textContent;
+        if (!confirm(`Remove the Qobuz user name, password and token from the ${place}?`)) return;
+        await post('/api/qobuz/forget');
+        setTimeout(refresh, 300);
+      };
+      $('reread').onclick = async () => {
+        await post('/api/qobuz/reread');
+        setTimeout(refresh, 300);
+      };
+      $('index').onclick = async () => {
+        const text = 'Folder with purchases you already have (they are only read, never changed):';
+        const path = state.picker
+          ? (await post('/api/pick', { start: '', title: 'Index a folder' })).path
+          : prompt(text, state.config.drop_dir);
+        if (path) await post('/api/index', { path });
+        setTimeout(refresh, 300);
+      };
+      $('qLogin').onclick = async () => {
+        await post('/api/qobuz/login');
+        setTimeout(refresh, 300);
+      };
+      $('qRefresh').onclick = async () => {
+        await post('/api/qobuz/refresh');
+        setTimeout(refresh, 300);
+      };
+      $('qDownload').onclick = async () => {
+        const format_id = parseInt($('qFormat').value, 10);
+        const have = state.purchases.filter((p) => qSelected.has(p.album_id) && p.done).map((p) => p.album_id);
+        const fresh = [...qSelected].filter((id) => !have.includes(id));
+        if (
+          have.length &&
+          confirm(`${have.length} of the selected albums are already downloaded. Download them again?`)
+        )
+          await post('/api/qobuz/download', { album_ids: have, format_id, again: true });
+        if (fresh.length) await post('/api/qobuz/download', { album_ids: fresh, format_id });
+        qSelected.clear();
+        refresh();
+      };
+
+      async function refresh() {
+        try {
+          state = await (await fetch('/api/state')).json();
+          render();
+          renderQobuz();
+        } catch (e) {}
+      }
+
+      $('cands').addEventListener('change', (e) => {
+        const k = e.target.dataset.key;
+        if (!k) return;
+        e.target.checked ? selected.add(k) : selected.delete(k);
+        render();
+      });
+      $('selAll').addEventListener('change', (e) => {
+        document
+          .querySelectorAll('#cands input[data-key]:not(:disabled)')
+          .forEach((cb) => (e.target.checked ? selected.add(cb.dataset.key) : selected.delete(cb.dataset.key)));
+        render();
+      });
+      $('selNew').onclick = () => {
+        state.candidates
+          .filter((c) => c.qobuz && !c.done && !c.duplicate_of && !c.unfinished && !c.broken)
+          .forEach((c) => selected.add(c.key));
+        render();
+      };
+      $('showAll').onchange = render;
+      $('queue').onclick = async () => {
+        await post('/api/enqueue', { keys: [...selected] });
+        selected.clear();
+        refresh();
+      };
+      $('rescan').onclick = async () => {
+        await post('/api/scan');
+        refresh();
+      };
+      $('clear').onclick = async () => {
+        await post('/api/clear');
+        refresh();
+      };
+      $('openDrop').onclick = () => post('/api/open', { path: state.config.drop_dir });
+      ['drop_dir', 'watch_dirs', 'archive_dir', 'workers', 'auto'].forEach((id) =>
+        $(id).addEventListener('input', () => {
+          formDirty = true;
+          $('saved').textContent = 'unsaved';
+        })
+      );
+      $('auto').addEventListener('change', () => {
+        formDirty = true;
+        $('saved').textContent = 'unsaved';
+      });
+      $('save').onclick = async () => {
+        await post('/api/config', {
+          drop_dir: $('drop_dir').value.trim(),
+          watch_dirs: $('watch_dirs')
+            .value.split(';')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          archive_dir: $('archive_dir').value.trim(),
+          workers: parseInt($('workers').value, 10) || 2,
+          auto: $('auto').checked,
+        });
+        formDirty = false;
+        $('saved').textContent = 'saved';
+        refresh();
+      };
+      document.querySelectorAll('[data-pick]').forEach(
+        (b) =>
+          (b.onclick = async () => {
+            const id = b.dataset.pick,
+              field = $(id);
+            const start = id === 'watch_dirs' ? '' : field.value;
+            const r = await post('/api/pick', {
+              start,
+              title: 'Choose ' + b.previousElementSibling.previousElementSibling.textContent.toLowerCase(),
+            });
+            if (!r.path) return;
+            field.value = id === 'watch_dirs' && field.value.trim() ? field.value.trim() + '; ' + r.path : r.path;
+            formDirty = true;
+            $('saved').textContent = 'unsaved';
+          })
+      );
+      refresh();
+      setInterval(refresh, 1500);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove your user name, token and purchase list from logs and screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (from the page)
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Version, distribution and browser
+      placeholder: qobuz-drop 0.1, Ubuntu 26.04, Brave
+    validations:
+      required: true
