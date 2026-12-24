@@ -99,7 +99,7 @@ git clone https://github.com/JohnHiqs/qobuz-drop
 qobuz-drop/bin/qobuz-drop
 ```
 
-On the page you can also download an album again, mark purchases Qobuz no longer delivers as **Not downloadable**, and have new browser downloads imported automatically. Marked albums are never tried again; they are listed under **Excluded** at the bottom of the page, where you can put them back.
+On the page you can also download an album again, hide purchases Qobuz no longer delivers, and have new browser downloads imported automatically. Hidden albums are never tried again; they are listed under **Hidden** at the bottom of the page, where you can put them back.
 
 ## How it works
 

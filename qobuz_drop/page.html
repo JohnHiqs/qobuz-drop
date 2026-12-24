@@ -296,7 +296,7 @@
         <section style="margin-top: 16px" id="xSection" hidden>
           <details>
             <summary><b id="xTitle"></b></summary>
-            <p class="sub">Marked as not downloadable, so they are never tried again. Added by mistake? Put it back.</p>
+            <p class="sub">Hidden purchases are never tried again. Added by mistake? Put it back.</p>
             <table>
               <tbody id="xRows"></tbody>
             </table>
@@ -528,7 +528,7 @@
               p.have && !busy ? ` <button class="again" data-again="${esc(p.album_id)}">Download again</button>` : '';
             const exclude =
               !p.done && !busy
-                ? ` <button class="again" data-exclude="${esc(p.album_id)}" title="Never try this one again. It moves to the Excluded list below.">Not downloadable</button>`
+                ? ` <button class="again" data-exclude="${esc(p.album_id)}" title="Never try this one again. It moves to the Hidden list below.">Hide</button>`
                 : '';
             const done = p.done && p.done.album_dir ? `<div class="sub">→ ${esc(p.done.album_dir)}</div>` : '';
             const cover = p.cover
@@ -553,7 +553,7 @@
         $('dbInfo').textContent = `${state.library_tracks} tracks known in ~/.local/share/qobuz-drop/library.db`;
         const excluded = state.purchases.filter((p) => p.excluded);
         $('xSection').hidden = q.status !== 'signed_in' || !excluded.length;
-        $('xTitle').textContent = `Excluded (${excluded.length})`;
+        $('xTitle').textContent = `Hidden (${excluded.length})`;
         $('xRows').innerHTML = excluded
           .map(
             (p) =>
