@@ -26,9 +26,9 @@ class App:
         self.store = store
         credentials.OPS = store.config.get("opsenv_path") or ""
         self.logs = deque(maxlen=200)
-        self.processor = Processor(store, self.log, client=lambda: self.client)
+        self.client = None  # before the processor: a restored queue asks for it at once
+        self.processor = Processor(store, self.log, client=lambda: self.client, resume=True)
         self.candidates = []
-        self.client = None
         self.qobuz = {
             "status": "signing_in",
             "user": "",
@@ -283,6 +283,7 @@ class App:
             "config": cfg,
             "candidates": self.candidates,
             "jobs": self.processor.views(),
+            "leftovers": self.processor.leftovers(),
             "log": list(self.logs)[-60:],
             "picker": bool(shutil.which("zenity")),
             "qobuz": dict(self.qobuz),
@@ -347,6 +348,8 @@ def make_handler(app, port):
                 if album_id not in {p["album_id"] for p in app.purchases}:
                     return self._send(400, {"error": "unknown album"})
                 app.store.library.exclude(album_id, bool(body.get("excluded")))
+                if body.get("excluded"):
+                    app.processor.forget(album_id)
                 return self._send(200, {"ok": True})
             if self.path == "/api/index":
                 folder = Path(str(body.get("path") or "")).expanduser()
@@ -392,6 +395,15 @@ def make_handler(app, port):
             if self.path == "/api/clear":
                 app.processor.clear_finished()
                 return self._send(200, {"ok": True})
+            if self.path == "/api/job/cancel":
+                app.processor.cancel(body.get("id"))
+                return self._send(200, {"ok": True})
+            if self.path == "/api/job/retry":
+                app.processor.retry(body.get("id"), bool(body.get("fresh")))
+                return self._send(200, {"ok": True})
+            if self.path == "/api/leftovers/clean":
+                app.processor.clean_leftovers()
+                return self._send(200, {"ok": True})
             if self.path == "/api/pick":
                 start = str(Path(body.get("start") or Path.home()).expanduser())
                 proc = subprocess.run(
@@ -418,7 +430,15 @@ def make_handler(app, port):
 
 
 def serve(port=8770, open_browser=True):
-    app = App(Store())
+    store = Store()
+    running = store.claim(port)
+    if running is not None:
+        url = f"http://127.0.0.1:{running}/"
+        print(f"qobuz-drop is already running: {url}")
+        if open_browser:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    app = App(store)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app, port))
     url = f"http://127.0.0.1:{port}/"
     print(f"qobuz-drop: {url}  (Ctrl+C to stop)")
@@ -427,4 +447,5 @@ def serve(port=8770, open_browser=True):
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("\nstopped; unfinished downloads continue at the next start", flush=True)
+        os._exit(0)  # do not wait for running downloads: the queue is on disk

@@ -369,7 +369,12 @@
         <section style="margin-top: 16px">
           <div class="row">
             <h2 style="margin: 0; flex: 1">Queue</h2>
+            <button id="retryAll" hidden>Try all failed again</button>
             <button id="clear">Clear finished</button>
+          </div>
+          <div class="row" id="leftRow" hidden>
+            <span class="sub" style="flex: 1" id="leftText"></span>
+            <button id="leftClean">Clean up</button>
           </div>
           <div id="jobs"></div>
           <div class="empty" id="jobsEmpty">Queue is empty.</div>
@@ -456,16 +461,32 @@
           .slice()
           .reverse()
           .map((j) => {
-            const cls = { queued: 't-muted', running: 't-new', done: 't-done', failed: 't-bad' }[j.status];
+            const cls = { queued: 't-muted', running: 't-new', done: 't-done', failed: 't-bad', stopped: 't-warn' }[
+              j.status
+            ];
             const detail =
               j.status === 'done'
                 ? esc(j.result.album_dir) + (j.result.quality ? ' · ' + esc(j.result.quality) : '')
                 : esc(j.message || j.step);
+            const act = (what, text, title) =>
+              ` <button class="again" data-job="${what}" data-id="${esc(j.id)}" title="${title}">${text}</button>`;
+            const over = j.status === 'failed' || j.status === 'stopped';
+            const buttons =
+              j.status === 'queued' || (j.status === 'running' && j.kind === 'qobuz')
+                ? act('cancel', 'Cancel', 'Stop this one. Finished tracks are kept.')
+                : over
+                  ? act('retry', 'Try again', 'Continue with the tracks that are still missing') +
+                    (j.kind === 'qobuz' ? act('fresh', 'Start over', 'Throw away the partial download first') : '')
+                  : '';
             return `<div class="job"><div class="row" style="margin:0"><span style="flex:1">${esc(j.label)}</span><span class="tag ${cls}">${j.status}</span></div>
-      <div class="sub">${detail}</div>${j.status === 'running' ? `<div class="bar"><i style="width:${(j.progress * 100).toFixed(1)}%"></i></div>` : ''}</div>`;
+      <div class="sub">${detail}</div>${buttons}${j.status === 'running' ? `<div class="bar"><i style="width:${(j.progress * 100).toFixed(1)}%"></i></div>` : ''}</div>`;
           })
           .join('');
         $('jobsEmpty').hidden = state.jobs.length > 0;
+        $('retryAll').hidden = !state.jobs.some((j) => j.status === 'failed');
+        $('leftRow').hidden = !state.leftovers.count;
+        $('leftText').textContent =
+          `${state.leftovers.count} unfinished download(s) left over, ${size(state.leftovers.bytes)}`;
         $('log').textContent = state.log.join('\n');
       }
 
@@ -691,6 +712,21 @@
       };
       $('clear').onclick = async () => {
         await post('/api/clear');
+        refresh();
+      };
+      $('jobs').addEventListener('click', async (e) => {
+        const { job, id } = e.target.dataset;
+        if (!job) return;
+        await post(job === 'cancel' ? '/api/job/cancel' : '/api/job/retry', { id, fresh: job === 'fresh' });
+        refresh();
+      });
+      $('retryAll').onclick = async () => {
+        await post('/api/job/retry');
+        refresh();
+      };
+      $('leftClean').onclick = async () => {
+        if (!confirm('Delete the unfinished downloads? Finished albums in the drop folder are not touched.')) return;
+        await post('/api/leftovers/clean');
         refresh();
       };
       $('openDrop').onclick = () => post('/api/open', { path: state.config.drop_dir });

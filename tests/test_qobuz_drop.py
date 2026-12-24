@@ -106,6 +106,89 @@ class Downloads(unittest.TestCase):
         self.assertEqual(len(self.qobuz.fetched), 3 - kept)
         self.assertFalse((self.drop / ".qobuz-staging").exists())
 
+    def cand(self, album="A"):
+        cand = {"key": f"qobuz-{album}", "kind": "qobuz", "album_id": album, "artist": "Artist", "album": "Album"}
+        return cand | {"path": f"qobuz:{album}", "format_id": 27, "track_ids": None}
+
+    def resume(self, client=None):
+        self.store = Store(self.root / "cfg", self.root / "data")
+        self.store.config["drop_dir"] = str(self.drop)
+        self.signed_in = signed_in = [client]  # one per run, so an earlier run stays signed out
+        self.proc = Processor(self.store, lambda line: None, client=lambda: signed_in[0], resume=True)
+
+    def wait(self, *want):
+        end = time.time() + 10
+        while [v["status"] for v in self.proc.views()] != list(want):
+            self.assertLess(time.time(), end, self.proc.views())
+            time.sleep(0.01)
+
+    def test_queue_survives_restart_and_waits_for_sign_in(self):
+        self.resume()
+        self.proc.enqueue(self.cand())
+        self.resume()
+        time.sleep(0.05)
+        self.assertEqual([v["status"] for v in self.proc.views()], ["queued"])
+        self.signed_in[0] = self.qobuz
+        self.wait("done")
+        self.assertEqual(self.store.library.queue(), [])
+
+    def test_failed_job_comes_back_and_can_be_retried_or_started_over(self):
+        self.qobuz.broken = {3}
+        self.resume(self.qobuz)
+        self.proc.enqueue(self.cand())
+        self.wait("failed")
+        self.resume(self.qobuz)
+        self.wait("failed")
+        self.assertEqual(self.proc.leftovers()["count"], 0)  # still needed by the job
+        self.qobuz.broken, self.qobuz.fetched = set(), []
+        self.proc.retry(self.proc.jobs[0].id, fresh=True)
+        self.wait("done")
+        self.assertEqual(sorted(self.qobuz.fetched), [1, 2, 3])
+
+    def test_cancel_running_then_clean_up(self):
+        started, go = threading.Event(), threading.Event()
+        real = self.qobuz.file_url
+
+        def slow(*args):
+            started.set()
+            go.wait(5)
+            return real(*args)
+
+        self.qobuz.file_url = slow
+        self.resume(self.qobuz)
+        self.proc.enqueue(self.cand())
+        self.assertTrue(started.wait(5))
+        self.proc.clean_leftovers()  # must not touch a running download
+        self.assertTrue(list(self.drop.glob(".qobuz-staging/qobuz-A-27")))
+        self.proc.cancel(self.proc.jobs[0].id)
+        go.set()
+        self.wait("stopped")
+        self.proc.clear_finished()
+        self.assertEqual(self.proc.leftovers()["count"], 1)
+        self.proc.clean_leftovers()
+        self.assertFalse((self.drop / ".qobuz-staging").exists())
+        self.assertEqual(self.store.library.queue(), [])
+
+    def test_cancelled_and_hidden_do_not_start_at_the_next_run(self):
+        self.resume()
+        for album in "AB":
+            self.proc.enqueue(self.cand(album))
+        self.proc.cancel(self.proc.jobs[0].id)
+        self.store.library.exclude("B")
+        self.resume(self.qobuz)
+        self.wait("stopped")
+
+    def test_app_picks_up_the_saved_queue(self):
+        self.store.library.queue_save(self.cand())
+        app = server.App(self.store)
+        app.client = self.qobuz
+        self.proc = app.processor
+        self.wait("done")
+
+    def test_only_one_copy_runs(self):
+        self.assertIsNone(self.store.claim(1234))
+        self.assertEqual(Store(self.root / "cfg", self.root / "data").claim(1), 1234)
+
     def test_again_downloads_all_beside_the_old_copy(self):
         self.get()
         self.assertEqual(self.get(again=True).status, "done")

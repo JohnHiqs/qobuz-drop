@@ -1,5 +1,6 @@
 """Find Qobuz purchase downloads, unpack them safely, hand albums to a drop folder."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ AUDIO = {".flac", ".mp3", ".m4a", ".wav", ".aif", ".aiff", ".alac", ".dsf"}
 FRAGMENTS = (".part", ".crdownload", ".download", ".tmp", ".!qb")
 STAGING = ".qobuz-staging"
 STABLE_SECONDS = 10
+ACTIVE = ("queued", "running")
 
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "qobuz-drop"
 STATE_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "qobuz-drop"
@@ -92,6 +94,19 @@ class Store:
             if int(self.config["format_id"]) not in (27, 7, 6, 5):
                 self.config["format_id"] = 27
             _write_json(self.config_path, self.config)
+
+    def claim(self, port=0):
+        """Make this the only running copy. Returns None, or the port of the copy that already runs."""
+        self.lock_file = open(self.state_path.with_name("lock"), "a+")  # noqa: SIM115 (held until exit)
+        try:
+            fcntl.flock(self.lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.lock_file.seek(0)
+            return int(self.lock_file.read() or 0)
+        self.lock_file.truncate(0)
+        self.lock_file.write(str(port))
+        self.lock_file.flush()
+        return None
 
     def mark_done(self, key, record):
         self.library.mark_done(key, record)
@@ -231,7 +246,8 @@ class Job:
     def __init__(self, cand):
         self.id = uuid.uuid4().hex[:8]
         self.cand = cand
-        self.status = "queued"  # queued, running, done, failed
+        self.status = "queued"  # queued, running, done, failed, stopped
+        self.cancelled = False
         self.step = ""
         self.progress = 0.0
         self.message = ""
@@ -242,6 +258,7 @@ class Job:
         return {
             "id": self.id,
             "key": c["key"],
+            "kind": c["kind"],
             "label": f"{c['artist']} - {c['album']}" if c["artist"] else c["album"],
             "status": self.status,
             "step": self.step,
@@ -258,15 +275,41 @@ class JobFailed(Exception):
 class Processor:
     """Queue and worker threads: verify, unpack to staging, rename into the drop folder."""
 
-    def __init__(self, store, log, client=None):
+    def __init__(self, store, log, client=None, resume=False):
         self.store = store
         self.log = log
         self.client = client  # callable returning a signed-in qobuz.Client
+        self.resume = resume  # keep the queue on disk and pick it up again
         self.jobs = []
         self.lock = threading.Lock()
         self.cv = threading.Condition(self.lock)
         self.threads = []
+        if resume:
+            self._restore()
         self.ensure_workers()
+
+    def _restore(self):
+        library = self.store.library
+        done, excluded = library.done(), library.excluded()
+        for cand, status, message in library.queue():
+            if cand.get("album_id") in excluded or (cand["kind"] != "qobuz" and cand["key"] in done):
+                library.queue_remove(cand["key"])
+                continue
+            job = Job(cand)
+            if status in ("failed", "stopped"):
+                job.status, job.message = status, message
+            self.jobs.append(job)
+        waiting = sum(j.status == "queued" for j in self.jobs)
+        if waiting:
+            self.log(f"resuming {waiting} queued item(s) from the last run")
+
+    def _save(self, job):
+        if not self.resume:
+            return
+        if job.status == "done":
+            self.store.library.queue_remove(job.cand["key"])
+        else:
+            self.store.library.queue_save(job.cand, job.status, job.message)
 
     def ensure_workers(self):
         want = int(self.store.config["workers"])
@@ -277,13 +320,86 @@ class Processor:
 
     def enqueue(self, cand):
         with self.lock:
+            return self._enqueue(cand)
+
+    def _enqueue(self, cand):
+        for job in self.jobs:
+            if job.cand["key"] == cand["key"] and job.status in ACTIVE:
+                return job
+        self.jobs = [j for j in self.jobs if j.cand["key"] != cand["key"] or j.status == "done"]
+        job = Job(cand)
+        self.jobs.append(job)
+        self._save(job)
+        self.cv.notify()
+        return job
+
+    def cancel(self, job_id):
+        """Take a job out of the queue, or stop a running Qobuz download. Finished tracks stay in staging."""
+        with self.lock:
             for job in self.jobs:
-                if job.cand["key"] == cand["key"] and job.status in ("queued", "running"):
-                    return job
-            job = Job(cand)
-            self.jobs.append(job)
-            self.cv.notify()
-            return job
+                if job.id != job_id:
+                    continue
+                if job.status == "queued":
+                    job.status, job.message = "stopped", "stopped"
+                    self._save(job)
+                elif job.status == "running" and job.cand["kind"] == "qobuz":
+                    job.cancelled, job.step = True, "stopping"
+
+    def retry(self, job_id=None, fresh=False):
+        """Queue one failed or stopped job again, or all failed ones. fresh: throw away its finished tracks first."""
+        with self.lock:
+            for job in list(self.jobs):
+                if job.id != job_id if job_id else job.status != "failed":
+                    continue
+                if job.status not in ("failed", "stopped"):
+                    continue
+                if fresh and job.cand["kind"] == "qobuz":
+                    _remove_stage(self._staging() / self._stage_name(job.cand))
+                self._enqueue(job.cand)
+
+    def forget(self, album_id):
+        """Drop a failed or stopped album from the list, when the user hides it."""
+        with self.lock:
+            for job in list(self.jobs):
+                if job.cand.get("album_id") == album_id and job.status not in ACTIVE:
+                    self.jobs.remove(job)
+                    self.store.library.queue_remove(job.cand["key"])
+
+    # -- staging folders left behind by failed, stopped or crashed jobs --------
+    def _staging(self):
+        return Path(self.store.config["drop_dir"]).expanduser() / STAGING
+
+    def _stage_name(self, cand):
+        return f"qobuz-{cand['album_id']}-{cand.get('format_id', self.store.config['format_id'])}"
+
+    def _leftovers(self):
+        keep = {j.id for j in self.jobs}
+        keep |= {self._stage_name(j.cand) for j in self.jobs if j.cand["kind"] == "qobuz" and j.status != "done"}
+        try:
+            return [p for p in self._staging().iterdir() if p.name not in keep and p.is_dir() and not p.is_symlink()]
+        except OSError:
+            return []
+
+    def leftovers(self):
+        """Unfinished downloads that no job in the list needs: how many, and their size."""
+        with self.lock:
+            folders = self._leftovers()
+        size = 0
+        for folder in folders:
+            for root, _, files in os.walk(folder):
+                for name in files:
+                    try:
+                        size += os.path.getsize(os.path.join(root, name))
+                    except OSError:
+                        pass
+        return {"count": len(folders), "bytes": size}
+
+    def clean_leftovers(self):
+        with self.lock:  # nothing can start while folders are removed
+            folders = self._leftovers()
+            for folder in folders:
+                _remove_stage(folder)
+        self.log(f"removed {len(folders)} unfinished download(s)")
 
     def views(self):
         with self.lock:
@@ -291,29 +407,46 @@ class Processor:
 
     def clear_finished(self):
         with self.lock:
-            self.jobs = [j for j in self.jobs if j.status in ("queued", "running")]
+            for job in self.jobs:
+                if job.status not in ACTIVE and self.resume:
+                    self.store.library.queue_remove(job.cand["key"])
+            self.jobs = [j for j in self.jobs if j.status in ACTIVE]
 
     def active_keys(self):
         with self.lock:
-            return {j.cand["key"] for j in self.jobs if j.status in ("queued", "running")}
+            return {j.cand["key"] for j in self.jobs if j.status in ACTIVE}
+
+    def _next(self):
+        for job in self.jobs:
+            if job.status == "queued":
+                if job.cand["kind"] != "qobuz" or (self.client and self.client()):
+                    return job
+                job.step = "waiting for the Qobuz sign-in"
+        return None
 
     def _worker(self):
         while True:
             with self.lock:
-                while not any(j.status == "queued" for j in self.jobs):
-                    self.cv.wait()
-                job = next(j for j in self.jobs if j.status == "queued")
-                job.status = "running"
+                while not (job := self._next()):
+                    self.cv.wait(1)  # wake up by itself: signing in does not notify
+                job.status, job.step = "running", ""
             try:
                 self._run(job)
-                job.status, job.progress = "done", 1.0
-                self.log(f"done: {job.result['album_dir']}")
+                status, message = "done", job.message
             except JobFailed as exc:
-                job.status, job.message = "failed", str(exc)
-                self.log(f"failed: {job.cand['path']}: {exc}")
+                status, message = "failed", str(exc)
             except Exception as exc:  # report, keep the worker alive
-                job.status, job.message = "failed", f"{type(exc).__name__}: {exc}"
-                self.log(f"failed: {job.cand['path']}: {job.message}")
+                status, message = "failed", f"{type(exc).__name__}: {exc}"
+            if status == "failed" and job.cancelled:
+                status, message = "stopped", "stopped (finished tracks are kept)"
+            with self.lock:
+                job.message, job.status = message, status
+                self._save(job)
+            if status == "done":
+                job.progress = 1.0
+                self.log(f"done: {job.result['album_dir']}")
+            else:
+                self.log(f"{status}: {job.cand['path']}: {message}")
 
     def _run(self, job):
         if job.cand["kind"] == "qobuz":
@@ -387,7 +520,7 @@ class Processor:
         drop.mkdir(parents=True, exist_ok=True)
         format_id = cand.get("format_id", cfg["format_id"])
         # A fixed name: a failed or interrupted album resumes with the tracks it already has.
-        stage = drop / STAGING / f"qobuz-{cand['album_id']}-{format_id}"
+        stage = drop / STAGING / self._stage_name(cand)
         stage.mkdir(parents=True, exist_ok=True)
         again = bool(cand.get("again"))
         skip = frozenset() if again else self.store.library.known_ids()
@@ -402,7 +535,7 @@ class Processor:
             job.result = {"album_dir": "nothing downloaded, all tracks are already in the database", "tracks": 0}
             return
         except DownloadFailed as exc:
-            raise JobFailed(f"{exc} (finished tracks are kept; queue it again to resume)") from None
+            raise JobFailed(f"{exc} (finished tracks are kept, try again to resume)") from None
         job.step = "naming"
         target = drop / album_folder_name(tags, cand["album"])
         names = {p.name for p in folder.iterdir()}

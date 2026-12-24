@@ -119,6 +119,8 @@ def download_album(client, album_id, track_ids, format_id, dest_root, job, skip=
     finished = [0]
 
     def bump(n, _expected):
+        if getattr(job, "cancelled", False):
+            raise DownloadFailed("stopped")
         with lock:
             done_bytes[0] += n
         # Progress: whole tracks done, plus a nudge for bytes in flight.
@@ -130,6 +132,7 @@ def download_album(client, album_id, track_ids, format_id, dest_root, job, skip=
             with lock:
                 finished[0] += 1
             return
+        bump(0, 0)
         info = client.file_url(tid, format_id)
         if info.get("sample") or not info.get("url"):
             codes = {r.get("code") for r in info.get("restrictions") or []}

@@ -28,6 +28,7 @@ CREATE INDEX IF NOT EXISTS tracks_album ON tracks (album_id);
 CREATE INDEX IF NOT EXISTS tracks_upc ON tracks (upc);
 CREATE TABLE IF NOT EXISTS done (key TEXT PRIMARY KEY, record TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hidden (album_id TEXT PRIMARY KEY, at TEXT);
+CREATE TABLE IF NOT EXISTS queue (key TEXT PRIMARY KEY, cand TEXT NOT NULL, status TEXT, message TEXT);
 """
 
 
@@ -53,6 +54,24 @@ class Library:
     def done(self):
         with self.lock:
             return {r["key"]: json.loads(r["record"]) for r in self.db.execute("SELECT * FROM done")}
+
+    # -- the queue, so that a restart or crash loses nothing ---------------------
+    def queue_save(self, cand, status="queued", message=""):
+        with self.lock, self.db:
+            self.db.execute(
+                "INSERT INTO queue VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE"
+                " SET cand = excluded.cand, status = excluded.status, message = excluded.message",
+                (cand["key"], json.dumps(cand, ensure_ascii=False), status, message),
+            )
+
+    def queue_remove(self, key):
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM queue WHERE key = ?", (key,))
+
+    def queue(self):
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM queue ORDER BY rowid").fetchall()
+        return [(json.loads(r["cand"]), r["status"], r["message"]) for r in rows]
 
     # -- purchases marked as not downloadable (the table is called "hidden" since 0.1) --
     def exclude(self, album_id, excluded=True):
