@@ -133,12 +133,18 @@ class Downloads(unittest.TestCase):
         self.assertEqual(store.library.count(), 3)
         self.assertTrue((data / "state.json.imported").exists())
 
-    def test_hidden_survives_restart(self):
-        self.store.library.hide("A")
+    def test_excluded_survives_restart_and_is_never_queued(self):
+        self.store.library.exclude("A")
         self.open()
-        self.assertEqual(self.store.library.hidden(), {"A"})
-        self.store.library.hide("A", False)
-        self.assertEqual(self.store.library.hidden(), set())
+        self.assertEqual(self.store.library.excluded(), {"A"})
+        app = server.App(self.store)
+        queued = []
+        app.processor.enqueue = queued.append
+        app.purchases = [{"album_id": "A"}, {"album_id": "B"}]
+        self.assertEqual(app.qobuz_enqueue(["A", "B"], 6, again=True), 1)
+        self.assertEqual([c["album_id"] for c in queued], ["B"])
+        self.store.library.exclude("A", False)
+        self.assertEqual(app.qobuz_enqueue(["A"], 6), 1)
 
     def test_mp3_tags_round_trip(self):
         mp3 = self.root / "a.mp3"

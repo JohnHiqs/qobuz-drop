@@ -1,3 +1,3 @@
 """Qobuz Drop - Linux downloader for your Qobuz purchases."""
 
-__version__ = "0.1"
+__version__ = "0.2"

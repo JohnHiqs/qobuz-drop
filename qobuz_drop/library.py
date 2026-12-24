@@ -54,15 +54,15 @@ class Library:
         with self.lock:
             return {r["key"]: json.loads(r["record"]) for r in self.db.execute("SELECT * FROM done")}
 
-    # -- purchases the user does not want to see, such as revoked ones -----------
-    def hide(self, album_id, hidden=True):
+    # -- purchases marked as not downloadable (the table is called "hidden" since 0.1) --
+    def exclude(self, album_id, excluded=True):
         with self.lock, self.db:
-            if hidden:
+            if excluded:
                 self.db.execute("INSERT OR IGNORE INTO hidden VALUES (?, ?)", (album_id, now()))
             else:
                 self.db.execute("DELETE FROM hidden WHERE album_id = ?", (album_id,))
 
-    def hidden(self):
+    def excluded(self):
         with self.lock:
             return {r["album_id"] for r in self.db.execute("SELECT album_id FROM hidden")}
 

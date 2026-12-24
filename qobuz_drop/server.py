@@ -197,7 +197,8 @@ class App:
             self.qobuz["loading"] = False
 
     def qobuz_enqueue(self, album_ids, format_id, again=False):
-        by_id = {p["album_id"]: p for p in self.purchases}
+        excluded = self.store.library.excluded()
+        by_id = {p["album_id"]: p for p in self.purchases if p["album_id"] not in excluded}
         queued = 0
         for aid in album_ids:
             p = by_id.get(str(aid))
@@ -219,7 +220,7 @@ class App:
 
     def purchase_views(self):
         known = self.store.library.known()
-        hidden = self.store.library.hidden()
+        excluded = self.store.library.excluded()
         records = {r["qobuz_album_id"]: r for r in self.store.library.done().values() if r.get("qobuz_album_id")}
         active = {}
         for j in self.processor.views():
@@ -237,7 +238,7 @@ class App:
                     have=have,
                     bought=bought,
                     job=active.get(p["album_id"]),
-                    hidden=p["album_id"] in hidden,
+                    excluded=p["album_id"] in excluded,
                 )
             )
         out.sort(key=lambda p: p.get("purchased_at") or 0, reverse=True)
@@ -341,11 +342,11 @@ def make_handler(app, port):
                         queued += 1
                 app.log(f"queued {queued} item(s)")
                 return self._send(200, {"queued": queued})
-            if self.path == "/api/qobuz/hide":
+            if self.path == "/api/qobuz/exclude":
                 album_id = str(body.get("album_id") or "")
                 if album_id not in {p["album_id"] for p in app.purchases}:
                     return self._send(400, {"error": "unknown album"})
-                app.store.library.hide(album_id, bool(body.get("hidden")))
+                app.store.library.exclude(album_id, bool(body.get("excluded")))
                 return self._send(200, {"ok": True})
             if self.path == "/api/index":
                 folder = Path(str(body.get("path") or "")).expanduser()

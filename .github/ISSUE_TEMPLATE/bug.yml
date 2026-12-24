@@ -20,6 +20,6 @@ body:
     id: system
     attributes:
       label: Version, distribution and browser
-      placeholder: qobuz-drop 0.1, Ubuntu 26.04, Brave
+      placeholder: qobuz-drop 0.2, Ubuntu 26.04, Brave
     validations:
       required: true
