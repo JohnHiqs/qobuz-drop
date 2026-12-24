@@ -7,7 +7,7 @@ Qobuz has no download app for Linux, so buying music there means clicking throug
 
 - Batch downloads with a queue, up to 24-bit/192 kHz FLAC, or MP3
 - Remembers every track it has downloaded, so nothing is fetched twice
-- Resumes failed and interrupted albums
+- Continues where it stopped after a failure, restart or crash
 - Tags and covers like Qobuz's own downloads, plus PDF booklets
 - Also imports the zip files you downloaded in the browser
 - Keeps your sign-in encrypted in the desktop keyring
@@ -99,13 +99,15 @@ git clone https://github.com/JohnHiqs/qobuz-drop
 qobuz-drop/bin/qobuz-drop
 ```
 
-On the page you can also download an album again, hide purchases Qobuz no longer delivers, and have new browser downloads imported automatically.
+On the page you can also download an album again, hide purchases Qobuz no longer delivers, and have new browser downloads imported automatically. Hidden albums are never tried again; they are listed under **Hidden** at the bottom of the page, where you can put them back.
 
 ## How it works
 
 **Downloading.** The list comes from your account's purchase history, through the JSON API that Qobuz's web player uses. The app ID and signing key that API needs are read at run time from the public web player; none are included here. Tracks are fetched four at a time into the hidden folder `.qobuz-staging`, checked, tagged, and moved to the drop folder once the album is complete. Existing files are never overwritten. If Qobuz offers only a preview, the album fails with a message instead of arriving incomplete.
 
 **Browser zips.** Qobuz downloads in your watch folders (default `~/Downloads`) are recognised by their tags, checked, and unpacked the same way. The originals stay where they are.
+
+**Interruptions.** The queue is saved, so you can stop the program at any time; the next start continues with the missing tracks. Each job has **Cancel**, and after a failure **Try again** (keeps finished tracks) or **Start over** (throws the partial download away). Partial downloads that no job needs any more can be deleted with **Clean up**.
 
 **Remembering.** `~/.local/share/qobuz-drop/library.db` (SQLite) has one row per track. You can move or rename the music afterwards and it still counts as downloaded. Back up this file to keep the record.
 

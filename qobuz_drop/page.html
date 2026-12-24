@@ -247,7 +247,6 @@
             <div class="row">
               <input type="text" id="qFilter" placeholder="Filter by artist or album" />
               <label><input type="checkbox" id="qShowDone" /> show downloaded</label>
-              <label id="qHiddenLabel"><input type="checkbox" id="qShowHidden" /> <span id="qHiddenText"></span></label>
               <select id="qFormat"></select>
               <button id="qSelNew">Select all new</button>
               <button class="primary" id="qDownload" disabled>Download selected</button>
@@ -293,6 +292,15 @@
             <a href="https://www.qobuz.com/profile/library" target="_blank" rel="noopener">your Qobuz purchases</a> into
             a watch folder and they appear here.
           </div>
+        </section>
+        <section style="margin-top: 16px" id="xSection" hidden>
+          <details>
+            <summary><b id="xTitle"></b></summary>
+            <p class="sub">Hidden purchases are never tried again. Added by mistake? Put it back.</p>
+            <table>
+              <tbody id="xRows"></tbody>
+            </table>
+          </details>
         </section>
       </div>
       <div>
@@ -361,7 +369,12 @@
         <section style="margin-top: 16px">
           <div class="row">
             <h2 style="margin: 0; flex: 1">Queue</h2>
+            <button id="retryAll" hidden>Try all failed again</button>
             <button id="clear">Clear finished</button>
+          </div>
+          <div class="row" id="leftRow" hidden>
+            <span class="sub" style="flex: 1" id="leftText"></span>
+            <button id="leftClean">Clean up</button>
           </div>
           <div id="jobs"></div>
           <div class="empty" id="jobsEmpty">Queue is empty.</div>
@@ -448,16 +461,32 @@
           .slice()
           .reverse()
           .map((j) => {
-            const cls = { queued: 't-muted', running: 't-new', done: 't-done', failed: 't-bad' }[j.status];
+            const cls = { queued: 't-muted', running: 't-new', done: 't-done', failed: 't-bad', stopped: 't-warn' }[
+              j.status
+            ];
             const detail =
               j.status === 'done'
                 ? esc(j.result.album_dir) + (j.result.quality ? ' · ' + esc(j.result.quality) : '')
                 : esc(j.message || j.step);
+            const act = (what, text, title) =>
+              ` <button class="again" data-job="${what}" data-id="${esc(j.id)}" title="${title}">${text}</button>`;
+            const over = j.status === 'failed' || j.status === 'stopped';
+            const buttons =
+              j.status === 'queued' || (j.status === 'running' && j.kind === 'qobuz')
+                ? act('cancel', 'Cancel', 'Stop this one. Finished tracks are kept.')
+                : over
+                  ? act('retry', 'Try again', 'Continue with the tracks that are still missing') +
+                    (j.kind === 'qobuz' ? act('fresh', 'Start over', 'Throw away the partial download first') : '')
+                  : '';
             return `<div class="job"><div class="row" style="margin:0"><span style="flex:1">${esc(j.label)}</span><span class="tag ${cls}">${j.status}</span></div>
-      <div class="sub">${detail}</div>${j.status === 'running' ? `<div class="bar"><i style="width:${(j.progress * 100).toFixed(1)}%"></i></div>` : ''}</div>`;
+      <div class="sub">${detail}</div>${buttons}${j.status === 'running' ? `<div class="bar"><i style="width:${(j.progress * 100).toFixed(1)}%"></i></div>` : ''}</div>`;
           })
           .join('');
         $('jobsEmpty').hidden = state.jobs.length > 0;
+        $('retryAll').hidden = !state.jobs.some((j) => j.status === 'failed');
+        $('leftRow').hidden = !state.leftovers.count;
+        $('leftText').textContent =
+          `${state.leftovers.count} unfinished download(s) left over, ${size(state.leftovers.bytes)}`;
         $('log').textContent = state.log.join('\n');
       }
 
@@ -497,11 +526,9 @@
         const showDone = $('qShowDone').checked;
         const rows = state.purchases.filter(
           (p) =>
-            (showDone || !p.done || p.job) &&
-            (!p.hidden || $('qShowHidden').checked) &&
-            (!f || `${p.artist} ${p.album}`.toLowerCase().includes(f))
+            (showDone || !p.done || p.job) && !p.excluded && (!f || `${p.artist} ${p.album}`.toLowerCase().includes(f))
         );
-        const ids = new Set(state.purchases.map((p) => p.album_id));
+        const ids = new Set(state.purchases.filter((p) => !p.excluded).map((p) => p.album_id));
         for (const k of [...qSelected]) if (!ids.has(k)) qSelected.delete(k);
         $('qRows').innerHTML = rows
           .map((p) => {
@@ -520,16 +547,16 @@
             const title = `${esc(p.artist)} – ${esc(p.album)}${p.version ? ' (' + esc(p.version) + ')' : ''}${p.year ? ' (' + esc(p.year) + ')' : ''}`;
             const again =
               p.have && !busy ? ` <button class="again" data-again="${esc(p.album_id)}">Download again</button>` : '';
-            const hide =
-              p.hidden || (!p.done && !busy)
-                ? ` <button class="again" data-hide="${esc(p.album_id)}">${p.hidden ? 'Unhide' : 'Hide'}</button>`
+            const exclude =
+              !p.done && !busy
+                ? ` <button class="again" data-exclude="${esc(p.album_id)}" title="Never try this one again. It moves to the Hidden list below.">Hide</button>`
                 : '';
             const done = p.done && p.done.album_dir ? `<div class="sub">→ ${esc(p.done.album_dir)}</div>` : '';
             const cover = p.cover
               ? `<img class="cover" loading="lazy" referrerpolicy="no-referrer" src="${esc(p.cover)}" alt="">`
               : '';
             return `<tr><td><input type="checkbox" data-aid="${esc(p.album_id)}" ${busy ? 'disabled' : ''} ${qSelected.has(p.album_id) ? 'checked' : ''}></td>
-      <td>${cover}</td><td><div>${title}</div>${done}</td><td>${tag}${again}${hide}</td><td class="num">${tracks}</td><td class="num">${qual}</td></tr>`;
+      <td>${cover}</td><td><div>${title}</div>${done}</td><td>${tag}${again}${exclude}</td><td class="num">${tracks}</td><td class="num">${qual}</td></tr>`;
           })
           .join('');
         $('qEmpty').hidden = rows.length > 0 || q.status !== 'signed_in' || q.loading;
@@ -545,10 +572,15 @@
           .filter(Boolean)
           .join(' · ');
         $('dbInfo').textContent = `${state.library_tracks} tracks known in ~/.local/share/qobuz-drop/library.db`;
-        const hiddenCount = state.purchases.filter((p) => p.hidden).length;
-        $('qHiddenLabel').hidden = !hiddenCount;
-        if (!hiddenCount) $('qShowHidden').checked = false;
-        $('qHiddenText').textContent = `show hidden (${hiddenCount})`;
+        const excluded = state.purchases.filter((p) => p.excluded);
+        $('xSection').hidden = q.status !== 'signed_in' || !excluded.length;
+        $('xTitle').textContent = `Hidden (${excluded.length})`;
+        $('xRows').innerHTML = excluded
+          .map(
+            (p) =>
+              `<tr><td>${esc(p.artist)} – ${esc(p.album)}</td><td class="num"><button data-restore="${esc(p.album_id)}">Put back</button></td></tr>`
+          )
+          .join('');
         $('qDownload').disabled = qSelected.size === 0;
         $('qDownload').textContent = qSelected.size ? `Download selected (${qSelected.size})` : 'Download selected';
       }
@@ -565,20 +597,18 @@
         renderQobuz();
       });
       $('qSelNew').onclick = () => {
-        state.purchases.filter((p) => !p.done && !p.job && !p.hidden).forEach((p) => qSelected.add(p.album_id));
+        state.purchases.filter((p) => !p.done && !p.job && !p.excluded).forEach((p) => qSelected.add(p.album_id));
         renderQobuz();
       };
       $('qFilter').addEventListener('input', renderQobuz);
       $('qShowDone').onchange = renderQobuz;
-      $('qShowHidden').onchange = renderQobuz;
-      $('qRows').addEventListener('click', async (e) => {
-        const id = e.target.dataset.hide;
-        if (!id) return;
-        const p = state.purchases.find((x) => x.album_id === id);
-        qSelected.delete(id);
-        await post('/api/qobuz/hide', { album_id: id, hidden: !p.hidden });
+      async function setExcluded(album_id, excluded) {
+        if (!album_id) return;
+        await post('/api/qobuz/exclude', { album_id, excluded });
         refresh();
-      });
+      }
+      $('qRows').addEventListener('click', (e) => setExcluded(e.target.dataset.exclude, true));
+      $('xRows').addEventListener('click', (e) => setExcluded(e.target.dataset.restore, false));
       $('qRows').addEventListener('click', async (e) => {
         const id = e.target.dataset.again;
         if (!id) return;
@@ -682,6 +712,21 @@
       };
       $('clear').onclick = async () => {
         await post('/api/clear');
+        refresh();
+      };
+      $('jobs').addEventListener('click', async (e) => {
+        const { job, id } = e.target.dataset;
+        if (!job) return;
+        await post(job === 'cancel' ? '/api/job/cancel' : '/api/job/retry', { id, fresh: job === 'fresh' });
+        refresh();
+      });
+      $('retryAll').onclick = async () => {
+        await post('/api/job/retry');
+        refresh();
+      };
+      $('leftClean').onclick = async () => {
+        if (!confirm('Delete the unfinished downloads? Finished albums in the drop folder are not touched.')) return;
+        await post('/api/leftovers/clean');
         refresh();
       };
       $('openDrop').onclick = () => post('/api/open', { path: state.config.drop_dir });

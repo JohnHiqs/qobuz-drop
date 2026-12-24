@@ -26,9 +26,9 @@ class App:
         self.store = store
         credentials.OPS = store.config.get("opsenv_path") or ""
         self.logs = deque(maxlen=200)
-        self.processor = Processor(store, self.log, client=lambda: self.client)
+        self.client = None  # before the processor: a restored queue asks for it at once
+        self.processor = Processor(store, self.log, client=lambda: self.client, resume=True)
         self.candidates = []
-        self.client = None
         self.qobuz = {
             "status": "signing_in",
             "user": "",
@@ -197,7 +197,8 @@ class App:
             self.qobuz["loading"] = False
 
     def qobuz_enqueue(self, album_ids, format_id, again=False):
-        by_id = {p["album_id"]: p for p in self.purchases}
+        excluded = self.store.library.excluded()
+        by_id = {p["album_id"]: p for p in self.purchases if p["album_id"] not in excluded}
         queued = 0
         for aid in album_ids:
             p = by_id.get(str(aid))
@@ -219,7 +220,7 @@ class App:
 
     def purchase_views(self):
         known = self.store.library.known()
-        hidden = self.store.library.hidden()
+        excluded = self.store.library.excluded()
         records = {r["qobuz_album_id"]: r for r in self.store.library.done().values() if r.get("qobuz_album_id")}
         active = {}
         for j in self.processor.views():
@@ -237,7 +238,7 @@ class App:
                     have=have,
                     bought=bought,
                     job=active.get(p["album_id"]),
-                    hidden=p["album_id"] in hidden,
+                    excluded=p["album_id"] in excluded,
                 )
             )
         out.sort(key=lambda p: p.get("purchased_at") or 0, reverse=True)
@@ -282,6 +283,7 @@ class App:
             "config": cfg,
             "candidates": self.candidates,
             "jobs": self.processor.views(),
+            "leftovers": self.processor.leftovers(),
             "log": list(self.logs)[-60:],
             "picker": bool(shutil.which("zenity")),
             "qobuz": dict(self.qobuz),
@@ -341,11 +343,13 @@ def make_handler(app, port):
                         queued += 1
                 app.log(f"queued {queued} item(s)")
                 return self._send(200, {"queued": queued})
-            if self.path == "/api/qobuz/hide":
+            if self.path == "/api/qobuz/exclude":
                 album_id = str(body.get("album_id") or "")
                 if album_id not in {p["album_id"] for p in app.purchases}:
                     return self._send(400, {"error": "unknown album"})
-                app.store.library.hide(album_id, bool(body.get("hidden")))
+                app.store.library.exclude(album_id, bool(body.get("excluded")))
+                if body.get("excluded"):
+                    app.processor.forget(album_id)
                 return self._send(200, {"ok": True})
             if self.path == "/api/index":
                 folder = Path(str(body.get("path") or "")).expanduser()
@@ -391,6 +395,15 @@ def make_handler(app, port):
             if self.path == "/api/clear":
                 app.processor.clear_finished()
                 return self._send(200, {"ok": True})
+            if self.path == "/api/job/cancel":
+                app.processor.cancel(body.get("id"))
+                return self._send(200, {"ok": True})
+            if self.path == "/api/job/retry":
+                app.processor.retry(body.get("id"), bool(body.get("fresh")))
+                return self._send(200, {"ok": True})
+            if self.path == "/api/leftovers/clean":
+                app.processor.clean_leftovers()
+                return self._send(200, {"ok": True})
             if self.path == "/api/pick":
                 start = str(Path(body.get("start") or Path.home()).expanduser())
                 proc = subprocess.run(
@@ -417,7 +430,15 @@ def make_handler(app, port):
 
 
 def serve(port=8770, open_browser=True):
-    app = App(Store())
+    store = Store()
+    running = store.claim(port)
+    if running is not None:
+        url = f"http://127.0.0.1:{running}/"
+        print(f"qobuz-drop is already running: {url}")
+        if open_browser:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    app = App(store)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app, port))
     url = f"http://127.0.0.1:{port}/"
     print(f"qobuz-drop: {url}  (Ctrl+C to stop)")
@@ -426,4 +447,5 @@ def serve(port=8770, open_browser=True):
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("\nstopped; unfinished downloads continue at the next start", flush=True)
+        os._exit(0)  # do not wait for running downloads: the queue is on disk

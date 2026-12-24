@@ -50,6 +50,9 @@ def main(argv=None):
             print(f"{state:10} {c['kind']:6} {c['tracks']:3} tracks  {c['target']}  <- {c['path']}")
         if args.list:
             return 0
+        if store.claim() is not None:
+            print("qobuz-drop is already running; use its page, or stop it first", file=sys.stderr)
+            return 1
         proc = Processor(store, print)
         jobs = [proc.enqueue(c) for c in todo]
         while any(j.status in ("queued", "running") for j in jobs):
